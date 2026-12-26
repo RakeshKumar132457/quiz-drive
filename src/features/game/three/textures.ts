@@ -48,8 +48,8 @@ export function createHighwayAsphaltTexture(
     ctx.fillRect(16, 0, 10, 512);
     ctx.fillRect(486, 0, 10, 512);
 
-    // Clean ivory dashed lane dividers
-    ctx.fillStyle = 'rgba(248, 249, 250, 0.8)';
+    // Clean ivory dashed lane dividers (kept below the bloom threshold so they never glow)
+    ctx.fillStyle = 'rgba(214, 220, 230, 0.72)';
     const dividers = laneCount === 2 ? [256] : [176, 336];
     for (const dx of dividers) {
       for (let y = 20; y < 512; y += 128) {
@@ -154,11 +154,11 @@ export function createSparkTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Word-wraps signboard answers cleanly up to maxLines without dropping middle words.
+ * Word-wraps signboard answers cleanly up to maxLines without dropping words.
  */
-export function wrapTextLines(
+export function wrapSignLines(
   text: string,
-  maxCharsPerLine: number,
+  maxCharsPerLine: number = 15,
   maxLines: number = 2
 ): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
@@ -167,8 +167,7 @@ export function wrapTextLines(
   const lines: string[] = [];
   let current = '';
 
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
+  for (const word of words) {
     if (!current) {
       current = word;
       continue;
@@ -185,65 +184,69 @@ export function wrapTextLines(
 
   const clamped = lines.slice(0, maxLines);
   const lastIdx = clamped.length - 1;
-  if (clamped[lastIdx].length > maxCharsPerLine + 5) {
-    clamped[lastIdx] = `${clamped[lastIdx].slice(0, maxCharsPerLine + 3).trimEnd()}…`;
+  if (clamped[lastIdx].length > maxCharsPerLine + 6) {
+    clamped[lastIdx] = `${clamped[lastIdx].slice(0, maxCharsPerLine + 4).trimEnd()}…`;
   }
   return clamped;
 }
 
 /**
- * Renders a razor-sharp overhead highway answer signboard (non-bloomed off-white text
- * on deep slate highway sign plate with colored top bar & lane badge).
+ * High-DPI (1024x512) 3D highway lane answer billboard.
+ * Rendered with fog:false and toneMapped:false so answers stay pure white and legible far down the road.
  */
-export function createGateSignTexture(
+export function createLaneSignTexture(
+  laneNumber: number,
   optionText: string,
-  badgeLabel: string,
   accentHex: string
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Deep matte highway-sign slate background
-    ctx.fillStyle = '#121526';
-    ctx.fillRect(0, 0, 512, 256);
+    // High-contrast matte highway sign slate
+    ctx.fillStyle = '#0c1018';
+    ctx.fillRect(0, 0, 1024, 512);
 
-    // Top accent racing header strip
+    // Top lane-colour header bar
     ctx.fillStyle = accentHex;
-    ctx.fillRect(0, 0, 512, 18);
+    ctx.fillRect(0, 0, 1024, 48);
 
-    // Subtle crisp frame border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(10, 26, 492, 220);
+    // Crisp outer border in lane colour
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, 1010, 498);
 
-    // Lane key pill badge
+    // Top-center lane number badge pill
     ctx.fillStyle = accentHex;
-    ctx.font = '800 32px "Orbitron", system-ui, sans-serif';
+    ctx.beginPath();
+    ctx.roundRect(422, 74, 180, 74, 18);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 46px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(badgeLabel, 256, 72);
+    ctx.fillText(`LANE ${laneNumber}`, 512, 112);
 
-    // Crisp off-white answer text (luminance < 0.95 so selective bloom never blurs it)
-    const lines = wrapTextLines(optionText, 16, 2);
-    const maxLineWidth = 448;
-    let fontSize = lines.length === 1 ? 52 : 42;
-    ctx.font = `700 ${fontSize}px "Space Grotesk", system-ui, sans-serif`;
+    // Auto-fitted large bold white answer text
+    const lines = wrapSignLines(optionText, 16, 2);
+    const maxLineWidth = 910;
+    let fontSize = lines.length === 1 ? 92 : 76;
 
-    while (fontSize > 26) {
-      ctx.font = `700 ${fontSize}px "Space Grotesk", system-ui, sans-serif`;
+    while (fontSize > 42) {
+      ctx.font = `800 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
       if (widest <= maxLineWidth) break;
-      fontSize -= 2;
+      fontSize -= 4;
     }
 
-    ctx.fillStyle = '#edf2f7';
-    const startY = lines.length === 1 ? 168 : 146;
-    const lineHeight = fontSize + 10;
-    lines.forEach((line, i) => {
-      ctx.fillText(line, 256, startY + i * lineHeight, maxLineWidth);
+    ctx.fillStyle = '#f8fafc';
+    const lineHeight = fontSize + 18;
+    const startY = lines.length === 1 ? 320 : 272;
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, 512, startY + idx * lineHeight, maxLineWidth);
     });
   }
 

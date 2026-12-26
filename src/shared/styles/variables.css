@@ -1,14 +1,32 @@
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2')
+    format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2');
+}
+
 :root {
   color-scheme: dark;
 
   /* Minimalist Automotive Frosted Glass Palette */
   --bg-void: #0b0d12;
-  --bg-glass: rgba(13, 16, 23, 0.76);
-  --bg-glass-strong: rgba(15, 18, 26, 0.92);
-  --bg-surface-solid: #12151e;
+  --bg-glass: rgba(13, 16, 23, 0.78);
+  --bg-glass-strong: rgba(15, 18, 26, 0.94);
+  --bg-surface-solid: #131722;
   --bg-hover: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.2);
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.22);
 
   /* Typography colors */
   --text-primary: #f8fafc;
@@ -24,13 +42,13 @@
   --amber: #f59e0b;
 
   /* Typography */
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-sans: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Consolas, monospace;
 
   /* Radii & Shadows */
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
-  --shadow-panel: 0 24px 56px rgba(0, 0, 0, 0.48);
-  --shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-panel: 0 24px 56px rgba(0, 0, 0, 0.52);
+  --shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.36);
 }

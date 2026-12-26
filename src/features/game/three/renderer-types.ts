@@ -8,7 +8,6 @@ export interface RenderFrameState {
   speedKmh: number;
   isSpeedingUp: boolean;
   turboSurge: number;
-  cameraMode: CameraViewMode;
   laneCount: 2 | 3;
   currentLane: number;
   laneXs: number[];
@@ -18,10 +17,13 @@ export interface RenderFrameState {
   isPaused: boolean;
 }
 
+/** 'showcase' is the lobby turntable angle; driving uses one of the CameraViewModes. */
+export type CameraPreset = CameraViewMode | 'showcase';
+
 export interface QuizDriveRenderer {
   setVehicle: (vehicle: VehicleSpec) => void;
   setTheme: (theme: HighwayTheme) => void;
-  setCameraPreset: (mode: CameraViewMode) => void;
+  setCameraPreset: (preset: CameraPreset) => void;
   triggerFeedback: (isCorrect: boolean, carX: number) => void;
   render: (state: RenderFrameState, dt: number) => void;
   resize: (width: number, height: number) => void;

@@ -5,10 +5,6 @@ import { createCarShadowTexture } from './textures';
 export interface CarRig {
   group: THREE.Group;
   bodyGroup: THREE.Group;
-  exteriorCabinGroup: THREE.Group;
-  cockpitGroup: THREE.Group;
-  steeringWheel: THREE.Group;
-  dashGlowMaterial: THREE.MeshStandardMaterial;
   wheels: THREE.Object3D[];
   flames: THREE.Mesh[];
   tailLightMaterial: THREE.MeshStandardMaterial;
@@ -16,21 +12,14 @@ export interface CarRig {
 }
 
 /**
- * Builds a sleek, aerodynamic, curved GT sports coupe using smooth ExtrudeGeometry
- * silhouettes, sculpted wide rear fenders, beveled fastback glass canopy, recessed
- * LED taillight bar, 5-spoke alloy wheels ('YXZ' Euler order), grounded shadow,
- * AND a driver cockpit interior (dash cowl + animated 3D GT steering wheel) for Front View.
+ * Lightweight procedural GT coupe used as an instant placeholder while the Ferrari GLB
+ * streams in (and as a permanent fallback if it fails to load). Built from curved
+ * ExtrudeGeometry silhouettes, 'YXZ'-ordered wheels, and a grounded contact shadow.
  */
 export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
   const group = new THREE.Group();
   const bodyGroup = new THREE.Group();
-  const exteriorCabinGroup = new THREE.Group();
-  const cockpitGroup = new THREE.Group();
-  cockpitGroup.visible = false;
-
   group.add(bodyGroup);
-  bodyGroup.add(exteriorCabinGroup);
-  bodyGroup.add(cockpitGroup);
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -107,15 +96,6 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
     })
   );
 
-  const dashGlowMaterial = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: spec.accentColor,
-      emissive: spec.accentColor,
-      emissiveIntensity: 1.05,
-      roughness: 0.25,
-    })
-  );
-
   // 1. Sculpted Main GT Body Silhouette (side profile extruded along X width)
   const bodyShape = new THREE.Shape();
   bodyShape.moveTo(-2.15, 0.36);
@@ -142,7 +122,7 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
   const mainBody = new THREE.Mesh(mainBodyGeo, paintMat);
   bodyGroup.add(mainBody);
 
-  // 2. Sculpted Fastback Cabin Greenhouse (hidden in Front/Cockpit view so windshield never clips)
+  // 2. Sculpted Fastback Cabin Greenhouse
   const cabinShape = new THREE.Shape();
   cabinShape.moveTo(-1.42, 0.88);
   cabinShape.lineTo(0.84, 0.84);
@@ -161,13 +141,13 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
   );
   cabinGeo.translate(0, 0, -0.62);
   cabinGeo.rotateY(Math.PI / 2);
-  exteriorCabinGroup.add(new THREE.Mesh(cabinGeo, glassMat));
+  bodyGroup.add(new THREE.Mesh(cabinGeo, glassMat));
 
   const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.16, 0.07, 1.05)), paintMat);
   roof.position.set(0, 1.32, 0.25);
-  exteriorCabinGroup.add(roof);
+  bodyGroup.add(roof);
 
-  // Twin Racing Stripes along hood (visible in Front & Chase!) & roof (Chase only)
+  // Twin racing stripes along hood & roof
   for (const sx of [-0.14, 0.14]) {
     const hoodStripe = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(0.11, 0.025, 1.25)),
@@ -182,7 +162,7 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
       stripeMat
     );
     roofStripe.position.set(sx, 1.36, 0.25);
-    exteriorCabinGroup.add(roofStripe);
+    bodyGroup.add(roofStripe);
   }
 
   // 3. Sculpted Wide Rear Haunches, Side Skirts & Mirrors
@@ -226,82 +206,7 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
     bodyGroup.add(mirror);
   }
 
-  // 4. Driver Cockpit Interior (Dash Cowl, Glowing RPM Bar, A-Pillars & Turning 3D Steering Wheel)
-  const dashCowl = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(1.48, 0.16, 0.36)),
-    carbonMat
-  );
-  dashCowl.position.set(0, 0.99, -0.84);
-  dashCowl.rotation.x = 0.14;
-  cockpitGroup.add(dashCowl);
-
-  const dashPod = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.58, 0.12, 0.22)),
-    carbonMat
-  );
-  dashPod.position.set(0, 1.11, -0.84);
-  cockpitGroup.add(dashPod);
-
-  const rpmBar = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.42, 0.028, 0.03)),
-    dashGlowMaterial
-  );
-  rpmBar.position.set(0, 1.14, -0.73);
-  cockpitGroup.add(rpmBar);
-
-  // Subtle outer A-pillars framing the windshield sides cleanly without blocking view
-  const pillarGeo = trackGeo(new THREE.BoxGeometry(0.055, 0.72, 0.07));
-  for (const side of [-1, 1]) {
-    const aPillar = new THREE.Mesh(pillarGeo, carbonMat);
-    aPillar.position.set(side * 0.76, 1.32, -0.72);
-    aPillar.rotation.x = -0.58;
-    aPillar.rotation.z = side * 0.14;
-    cockpitGroup.add(aPillar);
-  }
-
-  // Animated 3D GT Steering Wheel
-  const steeringWheel = new THREE.Group();
-  steeringWheel.position.set(0, 1.05, -0.68);
-  steeringWheel.rotation.x = -0.24;
-
-  const wheelRim = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(0.175, 0.021, 10, 28)),
-    carbonMat
-  );
-  steeringWheel.add(wheelRim);
-
-  // 12-o'clock motorsport center stripe on steering rim
-  const topMarker = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.034, 0.044, 0.046)),
-    dashGlowMaterial
-  );
-  topMarker.position.set(0, 0.175, 0);
-  steeringWheel.add(topMarker);
-
-  // Metallic center hub & 3 spokes
-  const hub = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.046, 0.046, 0.035, 16)),
-    carbonMat
-  );
-  hub.rotation.x = Math.PI / 2;
-  steeringWheel.add(hub);
-
-  const crossSpoke = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.32, 0.028, 0.02)),
-    chromeMat
-  );
-  steeringWheel.add(crossSpoke);
-
-  const lowerSpoke = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.032, 0.16, 0.02)),
-    chromeMat
-  );
-  lowerSpoke.position.set(0, -0.08, 0);
-  steeringWheel.add(lowerSpoke);
-
-  cockpitGroup.add(steeringWheel);
-
-  // 5. Rear Fascia, Recessed LED Tail-Light Bar, Diffuser & Sleek GT Wing
+  // 4. Rear Fascia, Recessed LED Tail-Light Bar, Diffuser & Sleek GT Wing
   const rearRecess = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(1.76, 0.34, 0.09)),
     carbonMat
@@ -406,7 +311,7 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
     flames.push(flame);
   }
 
-  // 6. Four Metallic 5-Spoke Alloy Wheels ('YXZ' Euler order)
+  // 5. Four Metallic 5-Spoke Alloy Wheels ('YXZ' Euler order)
   const tireMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: '#15171e',
@@ -454,7 +359,7 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
     wheels.push(pivot);
   }
 
-  // 7. Grounded Contact Shadow
+  // 6. Grounded Contact Shadow
   const shadowTex = createCarShadowTexture();
   textures.push(shadowTex);
   const shadowMat = trackMat(
@@ -476,10 +381,6 @@ export function buildSculptedGTCar(spec: VehicleSpec): CarRig {
   return {
     group,
     bodyGroup,
-    exteriorCabinGroup,
-    cockpitGroup,
-    steeringWheel,
-    dashGlowMaterial,
     wheels,
     flames,
     tailLightMaterial,

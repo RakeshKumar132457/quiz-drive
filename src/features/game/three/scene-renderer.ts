@@ -1,21 +1,21 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { DRACO_GLTF_CONFIG, DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { clamp, damp } from '../../../shared/utils/animation';
-import { ActiveGateWave, CameraViewMode } from '../game-state';
+import { clamp, damp, easeOutCubic } from '../../../shared/utils/animation';
+import { ActiveGateWave, LANE_COLORS } from '../game-state';
 import { HighwayTheme } from '../themes';
 import { VehicleSpec } from '../vehicles';
 import { buildSculptedGTCar, CarRig } from './car-builder';
-import { QuizDriveRenderer, RenderFrameState } from './renderer-types';
+import { CameraPreset, QuizDriveRenderer, RenderFrameState } from './renderer-types';
 import {
-  createGateSignTexture,
   createHighwayAsphaltTexture,
+  createLaneSignTexture,
   createSparkTexture,
   createSunsetSunTexture,
 } from './textures';
@@ -27,6 +27,13 @@ export const ROAD_LENGTH = 260;
 export const ROAD_TILE_STEP = 16 / ROAD_LENGTH;
 /** Minimum world-unit buffer between highway edge and closest base vertex of any terrain peak/mesa. */
 export const MOUNTAIN_CLEARANCE = 14.0;
+
+/** Gantry geometry: lower clearance keeps billboards below the top Question Card down the whole road. */
+const GATE_BEAM_Y = 4.55;
+const GATE_PIVOT_Y = GATE_BEAM_Y - 0.16;
+const GATE_SIGN_HEIGHT = 1.95;
+const GATE_SIGN_DROP = 0.22;
+export const GATE_SIGN_TOP_Y = GATE_PIVOT_Y - GATE_SIGN_DROP;
 
 /**
  * Pure placement helper guaranteeing that no mountain or mesa can ever clip or touch the highway.
@@ -54,9 +61,10 @@ interface BurstParticle {
 interface GateVisual {
   waveId: number;
   group: THREE.Group;
-  laneCarpets: THREE.Mesh[];
+  signPivots: THREE.Group[];
   laneCarpetMats: THREE.MeshBasicMaterial[];
-  resolvedApplied: boolean;
+  frameMaterial: THREE.MeshStandardMaterial;
+  resolvedAtMs: number | null;
   dispose: () => void;
 }
 
@@ -70,9 +78,6 @@ interface FerrariRig {
   flames: THREE.Mesh[];
   dispose: () => void;
 }
-
-const LANE_BADGE_COLORS_2 = ['#f43f5e', '#10b981'];
-const LANE_BADGE_COLORS_3 = ['#f97316', '#eab308', '#10b981'];
 
 export class SceneRenderer implements QuizDriveRenderer {
   private renderer: THREE.WebGLRenderer;
@@ -111,7 +116,8 @@ export class SceneRenderer implements QuizDriveRenderer {
   private dracoLoader: DRACOLoader | null = null;
 
   // Camera & CRPG Orbit tracking
-  private cameraMode: CameraViewMode = 'orbit';
+  private cameraPreset: CameraPreset = 'showcase';
+  private baseFov = 48;
   private prevCarX = 0;
 
   private gateVisual: GateVisual | null = null;
@@ -124,6 +130,7 @@ export class SceneRenderer implements QuizDriveRenderer {
 
   private wheelAngle = 0;
   private shakeTrauma = 0;
+  private wobble = 0;
   private disposed = false;
 
   constructor(
@@ -153,12 +160,13 @@ export class SceneRenderer implements QuizDriveRenderer {
     this.fog = new THREE.FogExp2(initialTheme.fogColor, initialTheme.fogDensity);
     this.scene.fog = this.fog;
 
-    // Studio-grade PBR environment reflections for clearcoat Ferrari paint & glass
+    // Studio-grade PBR environment reflections (moderated so rear bumper never blows out white)
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const roomEnv = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.55;
       roomEnv.dispose();
       pmrem.dispose();
     } catch {
@@ -166,28 +174,26 @@ export class SceneRenderer implements QuizDriveRenderer {
     }
 
     this.camera = new THREE.PerspectiveCamera(48, width / height, 0.15, 420);
-    // Start in an iconic front-3/4 CRPG showcase angle (user can freely click-drag to rotate 360°!)
-    this.camera.position.set(4.8, 2.35, -5.6);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
     this.controls.enablePan = false;
     this.controls.minDistance = 3.2;
-    this.controls.maxDistance = 17.5;
     this.controls.minPolarAngle = 0.14;
     this.controls.maxPolarAngle = Math.PI * 0.485;
-    this.controls.target.set(0, 0.72, 0);
-    this.controls.update();
+    this.setCameraPreset('showcase');
 
+    // Bloom only catches genuinely emissive lamps (threshold > 1 in linear HDR), so road
+    // markings, paint highlights, and sign plates stay crisp instead of glowing like neon.
     try {
       const composer = new EffectComposer(this.renderer);
       composer.addPass(new RenderPass(this.scene, this.camera));
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(width, height),
-        initialTheme.bloomStrength * 0.85,
-        0.22,
-        0.96
+        initialTheme.bloomStrength * 0.6,
+        0.2,
+        1.05
       );
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
@@ -207,9 +213,9 @@ export class SceneRenderer implements QuizDriveRenderer {
 
     this.keyLight = new THREE.DirectionalLight(
       initialTheme.keyLightColor,
-      initialTheme.keyLightIntensity
+      initialTheme.keyLightIntensity * 0.75
     );
-    this.keyLight.position.set(16, 22, 18);
+    this.keyLight.position.set(-16, 30, -10);
     this.scene.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(
@@ -263,7 +269,8 @@ export class SceneRenderer implements QuizDriveRenderer {
 
   private loadFerrariModel(): void {
     const draco = new DRACOLoader();
-    draco.setDecoderPath('./draco/');
+    // Decoder files ship with three and are emitted by Vite via import.meta.url.
+    draco.setDecoderPath(DRACO_GLTF_CONFIG);
     this.dracoLoader = draco;
 
     const loader = new GLTFLoader();
@@ -286,16 +293,16 @@ export class SceneRenderer implements QuizDriveRenderer {
 
         const bodyMaterial = new THREE.MeshPhysicalMaterial({
           color: this.currentVehicle.bodyColor,
-          metalness: 0.92,
-          roughness: 0.34,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
+          metalness: 0.72,
+          roughness: 0.36,
+          clearcoat: 0.78,
+          clearcoatRoughness: 0.1,
         });
 
         const detailsMaterial = new THREE.MeshStandardMaterial({
           color: this.currentVehicle.rimColor,
-          metalness: 0.95,
-          roughness: 0.32,
+          metalness: 0.78,
+          roughness: 0.38,
         });
 
         const glassMaterial = new THREE.MeshPhysicalMaterial({
@@ -715,13 +722,13 @@ export class SceneRenderer implements QuizDriveRenderer {
     this.hemiLight.intensity = theme.hemiIntensity;
 
     this.keyLight.color.set(theme.keyLightColor);
-    this.keyLight.intensity = theme.keyLightIntensity;
+    this.keyLight.intensity = theme.keyLightIntensity * 0.75;
 
     this.rimLight.color.set(theme.rimLightColor);
     this.rimLight.intensity = theme.rimLightIntensity;
 
     if (this.bloomPass) {
-      this.bloomPass.strength = theme.bloomStrength * 0.85;
+      this.bloomPass.strength = theme.bloomStrength * 0.6;
     }
 
     const oldTex2 = this.roadTex2;
@@ -735,37 +742,53 @@ export class SceneRenderer implements QuizDriveRenderer {
   }
 
   /**
-   * Snaps the camera cleanly to one of 3 iconic viewpoints:
-   * - 'orbit': CRPG / 3/4 showcase angle (freely rotatable 360° with mouse drag & wheel zoom!)
-   * - 'chase': Driving chase camera behind the Ferrari (still freely rotatable with drag!)
-   * - 'hood': Dramatic low front-hood driver view rushing straight down the highway!
+   * Camera presets. Every preset stays freely drag-rotatable (OrbitControls):
+   * - 'showcase': lobby front-3/4 turntable angle
+   * - 'chase':    straight behind the car so gantry plates read clearly down the road
+   * - 'orbit':    elevated rear-3/4 driving angle
+   * Offsets and FOV scale with getViewFit() so narrow portrait screens still see every lane.
    */
-  public setCameraPreset(mode: CameraViewMode): void {
-    this.cameraMode = mode;
+  public setCameraPreset(preset: CameraPreset): void {
+    this.cameraPreset = preset;
     const cx = this.prevCarX;
+    const { fov, distanceScale } = this.getViewFit();
 
-    if (mode === 'orbit') {
-      this.controls.enabled = true;
-      this.controls.target.set(cx, 0.75, 0);
-      this.camera.position.set(cx + 5.2, 3.2, 6.4);
-      this.controls.update();
-    } else if (mode === 'chase') {
-      this.controls.enabled = true;
-      this.controls.target.set(cx, 0.95, -2.5);
-      this.camera.position.set(cx, 3.05, 7.2);
-      this.controls.update();
+    let target: THREE.Vector3;
+    let offset: THREE.Vector3;
+    if (preset === 'showcase') {
+      // On narrow portrait screens, aim lower so the Ferrari sits in the open upper sky above the bottom sheet.
+      const portraitLift = this.camera.aspect < 0.9 ? -2.2 : 0;
+      target = new THREE.Vector3(cx, 0.72 + portraitLift, 0);
+      offset = new THREE.Vector3(4.8, 1.65 - portraitLift * 0.25, -5.6);
+    } else if (preset === 'orbit') {
+      target = new THREE.Vector3(cx, 0.85, -3.5);
+      offset = new THREE.Vector3(4.8, 2.75, 7.6);
     } else {
-      // 'hood': locked right above the Ferrari windshield looking over the sculpted hood
-      this.controls.enabled = false;
-      this.camera.position.set(cx, 1.32, -0.18);
-      this.camera.lookAt(cx, 1.18, -42);
+      // Elevated downward-pitched chase view keeps oncoming 3D gantry billboards below top HUD
+      target = new THREE.Vector3(cx, 0.9, -4.5);
+      offset = new THREE.Vector3(0, 2.65, 13.0);
     }
+
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).addScaledVector(offset, distanceScale);
+    this.controls.maxDistance = 17.5 * distanceScale;
+    this.baseFov = fov;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  /** 0 on landscape screens, ramps to 1 at ~0.45 aspect (tall phones): wider FOV + farther camera. */
+  private getViewFit(): { fov: number; distanceScale: number } {
+    const t = clamp((1.25 - this.camera.aspect) / 0.8, 0, 1);
+    return { fov: 48 + t * 22, distanceScale: 1 + t };
   }
 
   public triggerFeedback(isCorrect: boolean, carX: number): void {
     if (this.disposed) return;
     if (!isCorrect) {
       this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.6);
+      this.wobble = 1;
     }
 
     const palette = isCorrect ? ['#10b981', '#facc15', '#ffffff'] : ['#f43f5e', '#f97316'];
@@ -802,61 +825,67 @@ export class SceneRenderer implements QuizDriveRenderer {
     const group = new THREE.Group();
     const disposables: Array<{ dispose: () => void }> = [];
 
-    const steelMat = new THREE.MeshStandardMaterial({
+    const frameMaterial = new THREE.MeshStandardMaterial({
       color: '#475569',
       roughness: 0.42,
       metalness: 0.72,
+      emissive: '#000000',
+      emissiveIntensity: 0,
     });
-    const pillarGeo = new THREE.BoxGeometry(0.45, 6.4, 0.45);
+    const pillarHeight = GATE_BEAM_Y + 0.2;
+    const pillarGeo = new THREE.BoxGeometry(0.45, pillarHeight, 0.45);
     const beamGeo = new THREE.BoxGeometry(ROAD_WIDTH + 1.9, 0.42, 0.5);
-    disposables.push(steelMat, pillarGeo, beamGeo);
+    disposables.push(frameMaterial, pillarGeo, beamGeo);
 
     for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(pillarGeo, steelMat);
-      pillar.position.set(side * (ROAD_HALF_WIDTH + 0.72), 3.2, 0);
+      const pillar = new THREE.Mesh(pillarGeo, frameMaterial);
+      pillar.position.set(side * (ROAD_HALF_WIDTH + 0.72), pillarHeight / 2, 0);
       group.add(pillar);
     }
 
-    const crossBeam = new THREE.Mesh(beamGeo, steelMat);
-    crossBeam.position.set(0, 6.2, 0);
+    const crossBeam = new THREE.Mesh(beamGeo, frameMaterial);
+    crossBeam.position.set(0, GATE_BEAM_Y, 0);
     group.add(crossBeam);
 
-    const colors = gate.laneCount === 2 ? LANE_BADGE_COLORS_2 : LANE_BADGE_COLORS_3;
-    const signWidth = gate.laneCount === 2 ? 4.4 : 3.25;
-    const signHeight = 2.05;
-    const signGeo = new THREE.PlaneGeometry(signWidth, signHeight);
-    const carpetGeo = new THREE.PlaneGeometry(gate.laneCount === 2 ? 4.6 : 3.35, 9.5);
-    const hangerGeo = new THREE.BoxGeometry(0.1, 0.75, 0.1);
-    disposables.push(signGeo, carpetGeo, hangerGeo);
+    const signWidth = gate.laneCount === 2 ? 4.65 : 3.45;
+    // Plates hang below their pivot, so rotating the pivot swings them like a struck sign.
+    const signGeo = new THREE.PlaneGeometry(signWidth, GATE_SIGN_HEIGHT);
+    signGeo.translate(0, -GATE_SIGN_DROP - GATE_SIGN_HEIGHT / 2, 0);
+    const hangerGeo = new THREE.BoxGeometry(0.08, GATE_SIGN_DROP, 0.08);
+    hangerGeo.translate(0, -GATE_SIGN_DROP / 2, 0);
+    const carpetGeo = new THREE.PlaneGeometry(gate.laneCount === 2 ? 4.7 : 3.45, 11.5);
+    disposables.push(signGeo, hangerGeo, carpetGeo);
 
-    const laneCarpets: THREE.Mesh[] = [];
+    const signPivots: THREE.Group[] = [];
     const laneCarpetMats: THREE.MeshBasicMaterial[] = [];
 
     gate.laneXs.forEach((lx, idx) => {
-      const accent = colors[idx % colors.length];
-      const badge = `LANE ${idx + 1}`;
+      const accent = LANE_COLORS[idx % LANE_COLORS.length];
       const optionText = gate.question.options[idx] ?? '';
-      const signTex = createGateSignTexture(optionText, badge, accent);
+      const signTex = createLaneSignTexture(idx + 1, optionText, accent);
       const signMat = new THREE.MeshBasicMaterial({
         map: signTex,
-        transparent: false,
+        side: THREE.DoubleSide,
+        fog: false,
+        toneMapped: false,
       });
       disposables.push(signTex, signMat);
 
-      const signMesh = new THREE.Mesh(signGeo, signMat);
-      signMesh.position.set(lx, 4.55, 0.28);
-      group.add(signMesh);
-
+      const pivot = new THREE.Group();
+      pivot.position.set(lx, GATE_PIVOT_Y, 0.28);
+      pivot.add(new THREE.Mesh(signGeo, signMat));
       for (const hx of [-signWidth * 0.34, signWidth * 0.34]) {
-        const hanger = new THREE.Mesh(hangerGeo, steelMat);
-        hanger.position.set(lx + hx, 5.82, 0.12);
-        group.add(hanger);
+        const hanger = new THREE.Mesh(hangerGeo, frameMaterial);
+        hanger.position.x = hx;
+        pivot.add(hanger);
       }
+      group.add(pivot);
+      signPivots.push(pivot);
 
       const carpetMat = new THREE.MeshBasicMaterial({
         color: accent,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.12,
         depthWrite: false,
       });
       disposables.push(carpetMat);
@@ -865,7 +894,6 @@ export class SceneRenderer implements QuizDriveRenderer {
       carpet.rotation.x = -Math.PI / 2;
       carpet.position.set(lx, 0.04, 1.4);
       group.add(carpet);
-      laneCarpets.push(carpet);
       laneCarpetMats.push(carpetMat);
     });
 
@@ -875,9 +903,10 @@ export class SceneRenderer implements QuizDriveRenderer {
     return {
       waveId: gate.waveId,
       group,
-      laneCarpets,
+      signPivots,
       laneCarpetMats,
-      resolvedApplied: false,
+      frameMaterial,
+      resolvedAtMs: null,
       dispose: () => {
         this.scene.remove(group);
         disposables.forEach((d) => d.dispose());
@@ -887,11 +916,10 @@ export class SceneRenderer implements QuizDriveRenderer {
 
   private syncGateVisual(state: RenderFrameState): void {
     const gate = state.activeGate;
+
     if (!gate) {
-      if (this.gateVisual) {
-        this.gateVisual.dispose();
-        this.gateVisual = null;
-      }
+      this.gateVisual?.dispose();
+      this.gateVisual = null;
       return;
     }
 
@@ -900,31 +928,50 @@ export class SceneRenderer implements QuizDriveRenderer {
       this.gateVisual = this.buildGateVisual(gate);
     }
 
-    this.gateVisual.group.position.z = gate.z;
+    const visual = this.gateVisual;
+    visual.group.position.z = gate.z;
 
-    if (gate.resolved && !this.gateVisual.resolvedApplied) {
-      this.gateVisual.resolvedApplied = true;
-      this.gateVisual.laneCarpetMats.forEach((mat, idx) => {
+    if (!gate.resolved) {
+      visual.laneCarpetMats.forEach((mat, idx) => {
+        mat.opacity = idx === state.currentLane ? 0.32 : 0.08;
+      });
+      return;
+    }
+
+    const now = performance.now();
+    if (visual.resolvedAtMs === null) {
+      visual.resolvedAtMs = now;
+      visual.laneCarpetMats.forEach((mat, idx) => {
         if (idx === gate.question.correctIndex) {
           mat.color.set('#10b981');
-          mat.opacity = 0.56;
-        } else if (idx === gate.chosenLane && !gate.wasCorrect) {
+          mat.opacity = 0.55;
+        } else if (idx === gate.chosenLane) {
           mat.color.set('#f43f5e');
-          mat.opacity = 0.52;
+          mat.opacity = 0.5;
         } else {
-          mat.opacity = 0.05;
+          mat.opacity = 0.04;
         }
       });
-    } else if (!gate.resolved) {
-      this.gateVisual.laneCarpetMats.forEach((mat, idx) => {
-        mat.opacity = idx === state.currentLane ? 0.34 : 0.09;
-      });
+      visual.frameMaterial.emissive.set(gate.wasCorrect ? '#10b981' : '#f43f5e');
     }
+
+    const t = (now - visual.resolvedAtMs) / 1000;
+    visual.frameMaterial.emissiveIntensity = Math.max(0, 1 - t * 1.6) * 0.9;
+
+    visual.signPivots.forEach((pivot, idx) => {
+      if (idx === gate.chosenLane && !gate.wasCorrect) {
+        // Struck plate swings forward on its hinge, then settles with a small wobble.
+        const swing = easeOutCubic(Math.min(1, t / 0.35)) * 1.15;
+        pivot.rotation.x = swing + Math.sin(t * 9) * Math.max(0, 0.25 - t * 0.2);
+      } else if (idx === gate.question.correctIndex) {
+        pivot.scale.setScalar(1 + Math.sin(Math.min(1, t / 0.4) * Math.PI) * 0.12);
+      }
+    });
   }
 
   public render(state: RenderFrameState, rawDt: number): void {
     if (this.disposed) return;
-    const dt = clamp(rawDt, 0, 0.05);
+    const dt = clamp(rawDt, 0, 0.1);
 
     if (state.laneCount !== this.activeLaneTexCount) {
       this.activeLaneTexCount = state.laneCount;
@@ -953,17 +1000,19 @@ export class SceneRenderer implements QuizDriveRenderer {
       }
     }
 
-    // Animate car chassis, wheels, and exhaust boost flames
+    // Car chassis, wheels, wrong-gate wobble, and exhaust boost flames
     this.wheelAngle -= (worldSpeedUnits * dt) / 0.36;
     const frontSteer = clamp(state.carRoll * 1.35, -0.32, 0.32);
     const boostIntensity = Math.max(state.turboSurge, state.isSpeedingUp ? 0.92 : 0);
     const flicker = 0.85 + Math.sin(performance.now() * 0.045) * 0.15;
     const bounceY = Math.sin(state.distanceTraveled * 0.55) * 0.01;
+    this.wobble = Math.max(0, this.wobble - dt * 1.8);
+    const wobbleYaw = Math.sin(performance.now() * 0.03) * 0.09 * this.wobble;
 
     if (this.ferrariRig) {
       this.ferrariRig.root.position.x = state.carX;
       this.ferrariRig.bodyGroup.rotation.z = state.carRoll * 0.75;
-      this.ferrariRig.bodyGroup.rotation.y = state.carRoll * 0.38;
+      this.ferrariRig.bodyGroup.rotation.y = state.carRoll * 0.38 + wobbleYaw;
       this.ferrariRig.bodyGroup.position.y = bounceY;
 
       this.ferrariRig.wheels.forEach((wheel, idx) => {
@@ -973,11 +1022,8 @@ export class SceneRenderer implements QuizDriveRenderer {
 
       this.ferrariRig.flames.forEach((flame) => {
         if (boostIntensity > 0.05) {
-          flame.scale.set(
-            0.7 + boostIntensity * 0.45,
-            0.7 + boostIntensity * 0.45,
-            boostIntensity * 1.55 * flicker
-          );
+          const girth = 0.7 + boostIntensity * 0.45;
+          flame.scale.set(girth, girth, boostIntensity * 1.55 * flicker);
         } else {
           flame.scale.set(0.001, 0.001, 0.001);
         }
@@ -985,7 +1031,7 @@ export class SceneRenderer implements QuizDriveRenderer {
     } else {
       this.fallbackCarRig.group.position.x = state.carX;
       this.fallbackCarRig.bodyGroup.rotation.z = state.carRoll;
-      this.fallbackCarRig.bodyGroup.rotation.y = state.carRoll * 0.42;
+      this.fallbackCarRig.bodyGroup.rotation.y = state.carRoll * 0.42 + wobbleYaw;
       this.fallbackCarRig.bodyGroup.position.y = bounceY;
       this.fallbackCarRig.wheels.forEach((wheel, idx) => {
         wheel.rotation.x = this.wheelAngle;
@@ -1011,47 +1057,36 @@ export class SceneRenderer implements QuizDriveRenderer {
       p.sprite.material.opacity = 1 - p.life / p.maxLife;
     }
 
-    // Smooth camera tracking with full 360° CRPG OrbitControls support
+    // The orbit rig follows the car laterally, so a user-chosen drag angle never drifts out of frame.
     const deltaCarX = state.carX - this.prevCarX;
     this.prevCarX = state.carX;
+    this.controls.target.x += deltaCarX;
+    this.camera.position.x += deltaCarX;
+    this.controls.update();
 
-    this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.2);
-    const shakeAmt = this.shakeTrauma * this.shakeTrauma * 0.28;
-    const shakeX = (Math.random() - 0.5) * shakeAmt;
-    const shakeY = (Math.random() - 0.5) * shakeAmt;
-
-    const baseFov = this.cameraMode === 'hood' ? 62 : 48;
-    const targetFov = baseFov + boostIntensity * 8.0;
+    const targetFov = this.baseFov + boostIntensity * 8.0;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = damp(this.camera.fov, targetFov, 8, dt);
       this.camera.updateProjectionMatrix();
     }
 
-    if (this.cameraMode === 'hood') {
-      this.camera.position.set(
-        state.carX + shakeX * 0.4,
-        1.32 + bounceY + shakeY * 0.4,
-        -0.18
-      );
-      this.camera.lookAt(state.carX - state.carRoll * 2.0, 1.18, -42);
-      this.camera.rotation.z = state.carRoll * 0.14;
-    } else {
-      // Shift both orbit target and camera laterally with the car so user's custom CRPG angle never drifts!
-      this.controls.target.x += deltaCarX;
-      this.camera.position.x += deltaCarX;
-      this.controls.update();
-
-      if (shakeAmt > 0.002) {
-        this.camera.position.x += shakeX;
-        this.camera.position.y = Math.max(0.6, this.camera.position.y + shakeY);
-      }
-    }
+    // Trauma shake is applied for this frame only and removed after drawing, so it never
+    // accumulates into camera drift.
+    this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.2);
+    const shakeAmt = this.shakeTrauma * this.shakeTrauma * 0.28;
+    const shakeX = (Math.random() - 0.5) * shakeAmt;
+    const shakeY = (Math.random() - 0.5) * shakeAmt;
+    this.camera.position.x += shakeX;
+    this.camera.position.y += shakeY;
 
     if (this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+
+    this.camera.position.x -= shakeX;
+    this.camera.position.y -= shakeY;
   }
 
   public resize(width: number, height: number): void {
@@ -1059,10 +1094,11 @@ export class SceneRenderer implements QuizDriveRenderer {
     const w = Math.max(width, 320);
     const h = Math.max(height, 240);
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer?.setSize(w, h);
     this.bloomPass?.resolution.set(w, h);
+    // Re-frame for the new aspect (e.g. phone rotation): portrait needs a wider, farther camera.
+    this.setCameraPreset(this.cameraPreset);
   }
 
   public dispose(): void {

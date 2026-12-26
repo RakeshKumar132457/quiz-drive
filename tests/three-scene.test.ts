@@ -1,27 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import { LANE_COLORS } from '../src/features/game/game-state';
 import { HIGHWAY_THEMES } from '../src/features/game/themes';
 import { buildSculptedGTCar } from '../src/features/game/three/car-builder';
 import {
   computeSceneryCenterX,
+  GATE_SIGN_TOP_Y,
   MOUNTAIN_CLEARANCE,
   ROAD_HALF_WIDTH,
   ROAD_LENGTH,
   ROAD_TILE_STEP,
   ROAD_WIDTH,
 } from '../src/features/game/three/scene-renderer';
-import { wrapTextLines } from '../src/features/game/three/textures';
+import { wrapSignLines } from '../src/features/game/three/textures';
 import { VEHICLES } from '../src/features/game/vehicles';
 import { BUILTIN_QUIZ_PACKS } from '../src/features/quiz';
 
-describe('3D Sculpted GT Car, Cockpit, Themes & Highway Invariants', () => {
-  it('builds a sculpted GT coupe with 4 YXZ wheels, cockpit steering wheel, and clean dispose()', () => {
+describe('3D scene & highway signboard invariants', () => {
+  it('builds the fallback GT coupe with 4 YXZ wheels, 2 flames, and clean dispose()', () => {
     for (const vehicle of VEHICLES) {
       const rig = buildSculptedGTCar(vehicle);
       expect(rig.wheels).toHaveLength(4);
       expect(rig.flames).toHaveLength(2);
-      expect(rig.cockpitGroup.children.length).toBeGreaterThanOrEqual(5);
-      expect(rig.steeringWheel.children.length).toBeGreaterThanOrEqual(4);
-      expect(rig.exteriorCabinGroup.children.length).toBeGreaterThanOrEqual(2);
       for (const wheel of rig.wheels) {
         expect(wheel.rotation.order).toBe('YXZ');
       }
@@ -30,37 +29,40 @@ describe('3D Sculpted GT Car, Cockpit, Themes & Highway Invariants', () => {
     }
   });
 
-  it('ships Road Rules & Signs as flagship pack #1 and 3 distinct highway themes', () => {
+  it('ships Road Rules & Signs first, 3 themes, and lane colours that never mean right/wrong', () => {
     expect(BUILTIN_QUIZ_PACKS[0].id).toBe('road-rules');
     expect(BUILTIN_QUIZ_PACKS[0].questions.length).toBeGreaterThanOrEqual(10);
     expect(HIGHWAY_THEMES.map((t) => t.id)).toEqual(['sunset', 'midnight', 'canyon']);
+    expect(LANE_COLORS).toHaveLength(3);
+    for (const reserved of ['#10b981', '#f43f5e']) {
+      expect(LANE_COLORS).not.toContain(reserved);
+    }
   });
 
-  it('mathematically prevents mountains and mesas from ever clipping onto the highway', () => {
+  it('keeps every mesa clear of the highway and the road scroll locked 1:1', () => {
     expect(ROAD_HALF_WIDTH).toBe(ROAD_WIDTH / 2);
     expect(MOUNTAIN_CLEARANCE).toBeGreaterThanOrEqual(12);
-
-    const testRadii = [5, 11, 18, 26, 40];
-    const testExtras = [0, 4, 15];
+    expect(ROAD_TILE_STEP).toBeCloseTo(16 / ROAD_LENGTH, 8);
+    expect(GATE_SIGN_TOP_Y).toBeGreaterThan(3);
+    expect(GATE_SIGN_TOP_Y).toBeLessThan(4.5);
 
     for (const side of [-1, 1] as const) {
-      for (const radius of testRadii) {
-        for (const extra of testExtras) {
+      for (const radius of [5, 11, 18, 26, 40]) {
+        for (const extra of [0, 4, 15]) {
           const centerX = computeSceneryCenterX(side, radius, extra);
           expect(Math.sign(centerX)).toBe(side);
-          // Distance from closest terrain base edge to highway edge must be >= MOUNTAIN_CLEARANCE
-          const closestEdgeAbsX = Math.abs(centerX) - radius;
-          expect(closestEdgeAbsX).toBeGreaterThanOrEqual(ROAD_HALF_WIDTH + MOUNTAIN_CLEARANCE);
+          expect(Math.abs(centerX) - radius).toBeGreaterThanOrEqual(ROAD_HALF_WIDTH + MOUNTAIN_CLEARANCE);
         }
       }
     }
   });
 
-  it('locks asphalt texture scroll rate 1:1 with road length and wraps gate text cleanly', () => {
-    expect(ROAD_TILE_STEP).toBeCloseTo(16 / ROAD_LENGTH, 8);
-
-    expect(wrapTextLines('requestAnimationFrame', 16, 2)).toEqual(['requestAnimationFrame']);
-    expect(wrapTextLines('24h of Le Mans', 10, 2)).toEqual(['24h of Le', 'Mans']);
-    expect(wrapTextLines('One Two Three Four Five', 12, 2).length).toBe(2);
+  it('wraps 3D gantry answer billboard text cleanly without losing words', () => {
+    expect(wrapSignLines('Octagon (8 sides)', 16, 2)).toEqual(['Octagon (8', 'sides)']);
+    expect(wrapSignLines('No overtaking either side', 16, 2)).toEqual([
+      'No overtaking',
+      'either side',
+    ]);
+    expect(wrapSignLines('requestAnimationFrame', 16, 2)).toEqual(['requestAnimationFrame']);
   });
 });

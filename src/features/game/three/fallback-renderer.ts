@@ -1,9 +1,12 @@
+import { LANE_COLORS } from '../game-state';
 import { HighwayTheme } from '../themes';
 import { VehicleSpec } from '../vehicles';
 import { QuizDriveRenderer, RenderFrameState } from './renderer-types';
 
 /**
- * Lightweight 2D Canvas fallback renderer supporting all 3 themes & Front/Chase views.
+ * Lightweight 2D Canvas fallback renderer for devices without WebGL. Draws a perspective
+ * highway, the approaching gantry plates, and the car, and reports plate anchors so the
+ * HTML answer labels track the road exactly like they do in 3D.
  */
 export class FallbackCanvasRenderer implements QuizDriveRenderer {
   private canvas: HTMLCanvasElement;
@@ -11,11 +14,7 @@ export class FallbackCanvasRenderer implements QuizDriveRenderer {
   private vehicle: VehicleSpec;
   private theme: HighwayTheme;
 
-  constructor(
-    container: HTMLElement,
-    initialVehicle: VehicleSpec,
-    initialTheme: HighwayTheme
-  ) {
+  constructor(container: HTMLElement, initialVehicle: VehicleSpec, initialTheme: HighwayTheme) {
     this.vehicle = initialVehicle;
     this.theme = initialTheme;
     this.canvas = document.createElement('canvas');
@@ -34,11 +33,11 @@ export class FallbackCanvasRenderer implements QuizDriveRenderer {
   }
 
   public setCameraPreset(): void {
-    // Fallback renderer adapts automatically to state.cameraMode
+    // The 2D fallback has a single fixed perspective.
   }
 
-  public triggerFeedback(_isCorrect: boolean, _carX: number): void {
-    // Visual feedback shown via HUD banner
+  public triggerFeedback(): void {
+    // Right/wrong feedback is shown by the HUD flash + banner in fallback mode.
   }
 
   public resize(width: number, height: number): void {
@@ -48,7 +47,7 @@ export class FallbackCanvasRenderer implements QuizDriveRenderer {
     this.ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  public render(state: RenderFrameState, _dt: number): void {
+  public render(state: RenderFrameState): void {
     const ctx = this.ctx;
     if (!ctx) return;
 
@@ -72,15 +71,14 @@ export class FallbackCanvasRenderer implements QuizDriveRenderer {
     ctx.fillStyle = this.theme.groundColor;
     ctx.fillRect(0, horizonY, w, h - horizonY);
 
-    const shift = state.cameraMode === 'hood' ? -(state.carX / 5.5) * (w * 0.16) : 0;
     const roadTopW = w * 0.14;
     const roadBotW = Math.min(w * 0.82, 760);
     ctx.fillStyle = this.theme.asphaltCenter;
     ctx.beginPath();
     ctx.moveTo(w / 2 - roadTopW / 2, horizonY);
     ctx.lineTo(w / 2 + roadTopW / 2, horizonY);
-    ctx.lineTo(w / 2 + shift + roadBotW / 2, h);
-    ctx.lineTo(w / 2 + shift - roadBotW / 2, h);
+    ctx.lineTo(w / 2 + roadBotW / 2, h);
+    ctx.lineTo(w / 2 - roadBotW / 2, h);
     ctx.closePath();
     ctx.fill();
 
@@ -88,61 +86,43 @@ export class FallbackCanvasRenderer implements QuizDriveRenderer {
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(w / 2 - roadTopW / 2, horizonY);
-    ctx.lineTo(w / 2 + shift - roadBotW / 2, h);
+    ctx.lineTo(w / 2 - roadBotW / 2, h);
     ctx.moveTo(w / 2 + roadTopW / 2, horizonY);
-    ctx.lineTo(w / 2 + shift + roadBotW / 2, h);
+    ctx.lineTo(w / 2 + roadBotW / 2, h);
     ctx.stroke();
 
-    if (state.activeGate) {
-      const t = Math.max(
-        0,
-        Math.min(
-          1,
-          (state.activeGate.z - state.activeGate.spawnZ) /
-            (state.activeGate.resolveZ - state.activeGate.spawnZ)
-        )
-      );
-      const y = horizonY + Math.pow(t, 1.7) * (h - horizonY - 115);
-      const span = roadTopW + Math.pow(t, 1.7) * (roadBotW - roadTopW);
-      const cx = w / 2 + shift * Math.pow(t, 1.7);
-      const laneW = span / state.activeGate.laneCount;
+    const gate = state.activeGate;
+    if (gate) {
+      const t = Math.max(0, Math.min(1, (gate.z - gate.spawnZ) / (gate.resolveZ - gate.spawnZ)));
+      const k = Math.pow(t, 1.7);
+      const y = horizonY + k * (h - horizonY - 115);
+      const span = roadTopW + k * (roadBotW - roadTopW);
+      const laneW = span / gate.laneCount;
+      const plateH = 14 + k * 34;
 
-      state.activeGate.question.options.forEach((opt, idx) => {
-        const bx = cx - span / 2 + idx * laneW + 4;
-        ctx.fillStyle =
-          idx === state.currentLane ? 'rgba(255, 183, 3, 0.35)' : 'rgba(18, 21, 38, 0.88)';
-        ctx.fillRect(bx, y - 34, laneW - 8, 34);
-        ctx.fillStyle = '#f4f7ff';
-        ctx.font = '700 12px "Space Grotesk", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(opt.slice(0, 18), bx + (laneW - 8) / 2, y - 13);
-      });
+      for (let idx = 0; idx < gate.laneCount; idx++) {
+        const bx = w / 2 - span / 2 + idx * laneW + 3;
+        ctx.fillStyle = idx === state.currentLane ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 19, 28, 0.92)';
+        ctx.fillRect(bx, y - plateH, laneW - 6, plateH);
+        ctx.fillStyle = LANE_COLORS[idx % LANE_COLORS.length];
+        ctx.fillRect(bx, y - plateH, laneW - 6, Math.max(2, plateH * 0.14));
+        if (k > 0.2) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = `700 ${Math.round(10 + k * 5)}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText((gate.question.options[idx] ?? '').slice(0, 18), bx + (laneW - 6) / 2, y - plateH * 0.35);
+        }
+      }
     }
 
-    if (state.cameraMode === 'hood') {
-      // Hood & steering wheel cockpit silhouette
-      ctx.fillStyle = this.vehicle.bodyColor;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.25, h);
-      ctx.quadraticCurveTo(w * 0.5, h - 78, w * 0.75, h);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#181a24';
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h - 14, 54, Math.PI, 0);
-      ctx.stroke();
-    } else {
-      const carScreenX = w / 2 + (state.carX / 5.5) * (roadBotW * 0.42);
-      const carY = h - 78;
-      ctx.fillStyle = this.vehicle.bodyColor;
-      ctx.beginPath();
-      ctx.roundRect(carScreenX - 36, carY - 18, 72, 34, 10);
-      ctx.fill();
-      ctx.fillStyle = '#ff2b4a';
-      ctx.fillRect(carScreenX - 30, carY - 2, 60, 6);
-    }
+    const carScreenX = w / 2 + (state.carX / 5.5) * (roadBotW * 0.42);
+    const carY = h - 78;
+    ctx.fillStyle = this.vehicle.bodyColor;
+    ctx.beginPath();
+    ctx.roundRect(carScreenX - 36, carY - 18, 72, 34, 10);
+    ctx.fill();
+    ctx.fillStyle = '#ff2b4a';
+    ctx.fillRect(carScreenX - 30, carY - 2, 60, 6);
   }
 
   public dispose(): void {

@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { GameEngine, GATE_RESOLVE_Z } from '../src/features/game/game-engine';
+import {
+  computeGateSpawnDistance,
+  computeReadTimeSec,
+  GameEngine,
+  GATE_MAX_DISTANCE,
+  GATE_MIN_DISTANCE,
+  GATE_RESOLVE_Z,
+} from '../src/features/game/game-engine';
 import { computeRank, GameState, getLaneCenters, RunSummary } from '../src/features/game/game-state';
 import {
   buildRunCsv,
@@ -215,6 +222,32 @@ describe('GameEngine focused quiz-racer mechanics', () => {
     );
     expect(drillEngine.getSnapshot().totalQuestions).toBe(1);
     expect(drillEngine.getSnapshot().laneCount).toBe(2);
+  });
+
+  it('gives longer questions and Relaxed pace more reading time, within the visible road', () => {
+    const short = TEST_PACK.questions[1];
+    const long = {
+      ...TEST_PACK.questions[0],
+      text: 'When two vehicles reach an uncontrolled four-way intersection at exactly the same time, which driver should normally yield to the other?',
+      options: ['The driver on the left', 'The driver on the right', 'Whoever is driving faster'] as [string, string, string],
+    };
+
+    expect(computeReadTimeSec(long, 'normal')).toBeGreaterThan(computeReadTimeSec(short, 'normal') + 2);
+    expect(computeReadTimeSec(short, 'relaxed')).toBeGreaterThan(computeReadTimeSec(short, 'normal'));
+    expect(computeReadTimeSec(short, 'turbo')).toBeLessThan(computeReadTimeSec(short, 'normal'));
+
+    for (const pace of ['relaxed', 'normal', 'turbo'] as const) {
+      for (const q of [short, long]) {
+        const d = computeGateSpawnDistance(q, pace);
+        expect(d).toBeGreaterThanOrEqual(GATE_MIN_DISTANCE);
+        expect(d).toBeLessThanOrEqual(GATE_MAX_DISTANCE);
+      }
+    }
+
+    const engine = new GameEngine();
+    engine.startWithQuestions('t', 'T', [long], VEHICLES[0], FIXED_RNG, 'normal');
+    const gate = engine.getSnapshot().activeGate!;
+    expect(gate.spawnZ).toBeCloseTo(-computeGateSpawnDistance(long, 'normal'), 5);
   });
 
   it('computes symmetric lane centers, ranks, personal bests, and safe RFC-4180 CSV exports', () => {

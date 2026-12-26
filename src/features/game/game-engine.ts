@@ -21,15 +21,50 @@ export interface GameEngineCallbacks {
   onRunFinished?: (summary: RunSummary) => void;
 }
 
-export const GATE_SPAWN_Z = -132;
 export const GATE_RESOLVE_Z = 0.6;
 export const GATE_DESPAWN_Z = 18;
+/** Gates never spawn beyond the rendered road / fog range, nor so close they feel sudden. */
+export const GATE_MIN_DISTANCE = 62;
+export const GATE_MAX_DISTANCE = 132;
 const MAX_LIVES = 3;
 const PACE_BASE_SPEED: Record<DrivePace, number> = {
-  relaxed: 16.5, // ~86 km/h — calm study speed with plenty of reading time
-  normal: 23.0, // ~120 km/h — crisp balanced driving pace
-  turbo: 31.0, // ~161 km/h — fast reflex challenge
+  relaxed: 15.0, // ~78 km/h — calm study speed with plenty of reading time
+  normal: 20.5, // ~107 km/h — crisp balanced driving pace
+  turbo: 27.5, // ~143 km/h — fast reflex challenge
 };
+const PACE_READ_MULTIPLIER: Record<DrivePace, number> = {
+  relaxed: 1.5,
+  normal: 1.0,
+  turbo: 0.7,
+};
+
+function countWords(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Seconds a player needs to read the prompt and every lane option at a comfortable pace
+ * (~230 wpm plus a decision buffer), scaled by the chosen driving pace.
+ */
+export function computeReadTimeSec(question: QuizQuestion, pace: DrivePace): number {
+  const promptWords = countWords(question.text);
+  const optionWords = question.options.reduce((sum, opt) => sum + countWords(opt), 0);
+  const base = clamp(
+    2.0 + promptWords * 0.26 + optionWords * 0.2 + question.options.length * 0.3,
+    4,
+    11
+  );
+  return clamp(base * PACE_READ_MULTIPLIER[pace], 3, 16);
+}
+
+/**
+ * Distance at which a gate spawns so that, at the pace's base cruise speed, it arrives
+ * after roughly its read time (clamped to the visible road range).
+ */
+export function computeGateSpawnDistance(question: QuizQuestion, pace: DrivePace): number {
+  const distance = computeReadTimeSec(question, pace) * PACE_BASE_SPEED[pace];
+  return clamp(distance, GATE_MIN_DISTANCE, GATE_MAX_DISTANCE);
+}
 const STREAK_SPEED_STEP = 1.2;
 const GAS_BOOST_SPEED_BONUS = 24;
 const TURBO_SURGE_BONUS = 9;
@@ -301,6 +336,7 @@ export class GameEngine {
     }
 
     const laneXs = getLaneCenters(this.laneCount);
+    const spawnZ = -computeGateSpawnDistance(nextQ, this.pace);
     this.waveCounter += 1;
     this.gateShownAtMs = this.elapsedPlayMs;
     this.activeGate = {
@@ -308,8 +344,8 @@ export class GameEngine {
       question: nextQ,
       laneCount: this.laneCount,
       laneXs,
-      z: GATE_SPAWN_Z,
-      spawnZ: GATE_SPAWN_Z,
+      z: spawnZ,
+      spawnZ,
       resolveZ: GATE_RESOLVE_Z,
       resolved: false,
       chosenLane: null,

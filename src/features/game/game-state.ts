@@ -8,7 +8,7 @@ export enum GameState {
 }
 
 export type RankGrade = 'S' | 'A' | 'B' | 'C';
-export type CameraViewMode = 'orbit' | 'chase' | 'hood';
+export type CameraViewMode = 'orbit' | 'chase';
 export type DrivePace = 'relaxed' | 'normal' | 'turbo';
 
 export interface ActiveGateWave {
@@ -91,6 +91,12 @@ export interface GameSnapshot {
 export function getLaneCenters(laneCount: 2 | 3): number[] {
   return laneCount === 2 ? [-2.75, 2.75] : [-3.55, 0, 3.55];
 }
+
+/**
+ * Lane identity colours shared by the 3D gantry plates, HTML answer labels, and touch pad.
+ * Deliberately never green/red, which are reserved for right/wrong feedback.
+ */
+export const LANE_COLORS: readonly string[] = ['#3b82f6', '#a855f7', '#f59e0b'];
 
 export function computeRank(accuracy: number, completed: boolean): RankGrade {
   if (completed && accuracy >= 90) return 'S';
