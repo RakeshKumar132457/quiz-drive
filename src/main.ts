@@ -1,12 +1,16 @@
-import { App } from "./app/app";
 import './shared/styles/variables.css';
 import './shared/styles/global.css';
-import './features/game/styles.css';
-import './features/quiz/styles.css';
+import { App } from './app/app';
 
-document.addEventListener("DOMContentLoaded", () => {
-  const app = document.querySelector<HTMLDivElement>("#app");
-  if (app) {
-    new App(app);
+function mountApp(): void {
+  const appContainer = document.querySelector<HTMLDivElement>('#app');
+  if (appContainer) {
+    new App(appContainer);
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', mountApp);
+} else {
+  mountApp();
+}

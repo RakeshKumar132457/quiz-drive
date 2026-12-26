@@ -1,62 +1,340 @@
-@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Quicksand:wght@400;700&display=swap");
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
 
 html,
 body {
   height: 100%;
   margin: 0;
   padding: 0;
-}
-
-body {
-  font-family: var(--primary-font);
+  background-color: var(--bg-void);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
 #app {
-  height: 100%;
+  width: 100%;
+  height: 100dvh;
+  position: relative;
 }
 
-.app-navigation {
-  height: 56px;
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.qd-svg-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Crisp Modern Buttons */
+.qd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.48rem;
+  padding: 0.62rem 1.05rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.qd-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--border-strong);
+}
+
+.qd-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.qd-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.qd-btn--primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(255, 77, 28, 0.34);
+}
+
+.qd-btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: transparent;
+}
+
+.qd-btn--emerald {
+  background: var(--emerald);
+  color: #062118;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.qd-btn--emerald:hover:not(:disabled) {
+  background: #34d399;
+}
+
+.qd-btn--danger {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.38);
+  color: #fda4af;
+}
+
+.qd-btn--danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.25);
+  color: #ffffff;
+}
+
+.qd-btn--sm {
+  padding: 0.42rem 0.78rem;
+  font-size: 0.8rem;
+}
+
+/* Native Modal Dialogs (light-dismiss + scroll containment) */
+dialog.qd-dialog {
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-solid);
+  color: var(--text-primary);
+  width: min(94vw, 500px);
+  max-height: min(90dvh, 780px);
+  box-shadow: var(--shadow-panel);
+}
+
+dialog.qd-dialog--wide {
+  width: min(94vw, 740px);
+}
+
+dialog.qd-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.qd-dialog::backdrop {
+  background: rgba(5, 7, 11, 0.72);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.qd-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.qd-dialog {
+    opacity: 0;
+    translate: 0 10px;
+    transition:
+      opacity 0.18s ease-out,
+      translate 0.18s ease-out,
+      display 0.18s,
+      overlay 0.18s;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog.qd-dialog[open] {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  @starting-style {
+    dialog.qd-dialog[open] {
+      opacity: 0;
+      translate: 0 10px;
+    }
+  }
+}
+
+.qd-dialog__header {
   display: flex;
   align-items: center;
-  padding: 0 1rem;
-  background: #f5f5f5;
-  border-bottom: 1px solid #ddd;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.05rem 1.3rem;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.game {
+.qd-dialog__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.qd-dialog__close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.qd-dialog__close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+
+.qd-dialog__body {
+  padding: 1.2rem 1.3rem;
+  overflow-y: auto;
+}
+
+.qd-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  padding: 0.9rem 1.3rem;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(8, 10, 14, 0.65);
+}
+
+/* Accessible Form Controls (:user-invalid + fallback) */
+.qd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.9rem;
+}
+
+.qd-field label {
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.qd-hint {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.qd-input,
+.qd-select,
+.qd-textarea {
   width: 100%;
-  height: 100%;
-  position: relative;
-  background: var(--grass-color);
+  padding: 0.58rem 0.78rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 9, 13, 0.9);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.game__road {
-  position: absolute;
+.qd-textarea {
+  resize: vertical;
+  min-height: 112px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.qd-input:focus,
+.qd-select:focus,
+.qd-textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+:is(.qd-input, .qd-select, .qd-textarea):is(:user-invalid, .user-invalid-fallback) {
+  border-color: var(--rose);
+  background: rgba(244, 63, 94, 0.1);
+}
+
+:is(.qd-input, .qd-select, .qd-textarea):is(:user-valid, .user-valid-fallback) {
+  border-color: rgba(16, 185, 129, 0.65);
+}
+
+.qd-error-msg {
+  display: none;
+  font-size: 0.78rem;
+  color: #fda4af;
+  margin-top: 0.12rem;
+}
+
+:is(.qd-input, .qd-select, .qd-textarea):is(:user-invalid, .user-invalid-fallback) + .qd-error-msg {
+  display: block;
+}
+
+/* Floating Toast Notifications */
+.qd-toast-stack {
+  position: fixed;
+  bottom: 1.15rem;
   left: 50%;
   transform: translateX(-50%);
-  width: 500px;
-  height: 100%;
-  background: var(--road-color);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  pointer-events: none;
+  max-width: min(92vw, 420px);
 }
 
-.game__road::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 10px;
-  height: 100%;
-  background: linear-gradient(to bottom, var(--line-color) 50px, transparent 50px);
-  background-size: 100% 100px;
-  animation: moveRoad 0.8s linear infinite;
+.qd-toast {
+  padding: 0.62rem 1rem;
+  border-radius: 999px;
+  background: var(--bg-glass-strong);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: center;
+  box-shadow: var(--shadow-soft);
+  opacity: 1;
+  transition: opacity 0.22s ease;
 }
 
-@keyframes moveRoad {
-  from {
-    background-position: 0 0;
-  }
-  to {
-    background-position: 0 100px;
-  }
+.qd-toast--success {
+  border-color: rgba(16, 185, 129, 0.65);
+}
+
+.qd-toast--warning {
+  border-color: rgba(245, 158, 11, 0.65);
+}
+
+.qd-toast--danger {
+  border-color: rgba(244, 63, 94, 0.7);
+}
+
+.qd-toast--exit {
+  opacity: 0;
 }

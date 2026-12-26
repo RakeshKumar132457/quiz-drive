@@ -1,6 +1,36 @@
 :root {
-  --road-color: #404040;
-  --grass-color: #52a447;
-  --line-color: #ffffff;
-  --primary-font: "Quicksand", sans-serif;
+  color-scheme: dark;
+
+  /* Minimalist Automotive Frosted Glass Palette */
+  --bg-void: #0b0d12;
+  --bg-glass: rgba(13, 16, 23, 0.76);
+  --bg-glass-strong: rgba(15, 18, 26, 0.92);
+  --bg-surface-solid: #12151e;
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+
+  /* Typography colors */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #8b95a7;
+
+  /* Signal Accents */
+  --accent: #ff4d1c;
+  --accent-hover: #ff6236;
+  --accent-soft: rgba(255, 77, 28, 0.18);
+  --emerald: #10b981;
+  --rose: #f43f5e;
+  --amber: #f59e0b;
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii & Shadows */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --shadow-panel: 0 24px 56px rgba(0, 0, 0, 0.48);
+  --shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.34);
 }
